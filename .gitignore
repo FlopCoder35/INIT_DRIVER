@@ -5,6 +5,8 @@
 __pycache__/
 db.sqlite3
 staticfiles/
+static/uploads/
+static/profile_pic/
 media/
 *.py[cod]
 *$py.class
