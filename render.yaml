@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
-    startCommand: python manage.py migrate --noinput && gunicorn hospitalmanagement.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    startCommand: python manage.py migrate --noinput && python manage.py seed_demo_data && gunicorn hospitalmanagement.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     healthCheckPath: /api/health/
     envVars:
       - key: DEBUG

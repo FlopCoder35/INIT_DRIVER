@@ -1,9 +1,11 @@
 import io
 import json
+from unittest.mock import patch
 from django.contrib.auth.models import Group, User
+from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 
-from .ai_services import analyze_lab_report
+from .ai_services import _post_gemini_generate, analyze_lab_report
 from .models import Appointment, ChatMessage, Doctor, LabReportAnalysis, Patient, TriageLog
 
 
@@ -207,6 +209,28 @@ class MediCareApiAndViewsTests(TestCase):
         self.assertEqual(self.client.get('/doctor-dashboard').status_code, 200)
         self.assertEqual(self.client.get('/doctor-view-patient').status_code, 200)
         self.assertEqual(self.client.get('/doctor-view-appointment').status_code, 200)
+
+    def test_seed_demo_data_command_and_aq_gemini_routing(self):
+        call_command('seed_demo_data')
+        self.assertTrue(User.objects.filter(username='admin').exists())
+        self.assertTrue(User.objects.filter(username='doctor1').exists())
+        self.assertTrue(User.objects.filter(username='patient1').exists())
+        self.assertEqual(Appointment.objects.count(), 1)
+        # Idempotent re-run does not duplicate records
+        call_command('seed_demo_data')
+        self.assertEqual(Appointment.objects.count(), 1)
+
+        with override_settings(GEMINI_API_KEY='AQ.dummyTestKey123', GEMINI_MODEL='gemini-2.5-flash'):
+            with patch('hospital.ai_services.requests.post') as mock_post:
+                mock_post.return_value.status_code = 200
+                mock_post.return_value.json.return_value = {
+                    'candidates': [{'content': {'parts': [{'text': 'Hello from Vertex'}]}}],
+                }
+                reply = _post_gemini_generate({'contents': [{'role': 'user', 'parts': [{'text': 'Hi'}]}]})
+                self.assertEqual(reply, 'Hello from Vertex')
+                called_url = mock_post.call_args[0][0]
+                self.assertIn('aiplatform.googleapis.com', called_url)
+                self.assertEqual(mock_post.call_args[1]['headers']['x-goog-api-key'], 'AQ.dummyTestKey123')
 
     def test_all_public_and_unified_routes_return_200(self):
         for route in ('/', '/chatbot/', '/lab-tests/', '/labview/', '/prescription', '/weather', '/nearbyhospital', '/emergency/', '/faq/', '/aboutus', '/contactus/'):

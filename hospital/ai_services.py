@@ -290,12 +290,34 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
     return '\n'.join(chunks).strip()
 
 
-def _extract_lab_text_via_gemini_vision(image_bytes: bytes, mime_type: str) -> str:
+def _post_gemini_generate(payload: dict) -> str:
     api_key = getattr(settings, 'GEMINI_API_KEY', '').strip()
     if not api_key:
         return ''
     model = getattr(settings, 'GEMINI_MODEL', 'gemini-2.5-flash')
-    url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
+    if api_key.startswith('AQ.'):
+        url = f'https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent'
+    else:
+        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
+
+    headers = {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': api_key,
+    }
+    try:
+        resp = requests.post(url, headers=headers, json=payload, timeout=20)
+        if resp.status_code != 200:
+            return ''
+        data = resp.json()
+        parts = data.get('candidates', [{}])[0].get('content', {}).get('parts', [])
+        return '\n'.join(p.get('text', '') for p in parts if p.get('text')).strip()
+    except requests.RequestException:
+        return ''
+
+
+def _extract_lab_text_via_gemini_vision(image_bytes: bytes, mime_type: str) -> str:
+    if not getattr(settings, 'GEMINI_API_KEY', '').strip():
+        return ''
     encoded = base64.b64encode(image_bytes).decode('ascii')
     prompt = (
         'Extract medical lab biomarker names and numeric values from this lab report image. '
@@ -305,22 +327,15 @@ def _extract_lab_text_via_gemini_vision(image_bytes: bytes, mime_type: str) -> s
     payload = {
         'contents': [
             {
+                'role': 'user',
                 'parts': [
                     {'text': prompt},
                     {'inline_data': {'mime_type': mime_type, 'data': encoded}},
-                ]
+                ],
             }
         ]
     }
-    try:
-        resp = requests.post(url, json=payload, timeout=20)
-        if resp.status_code != 200:
-            return ''
-        data = resp.json()
-        parts = data.get('candidates', [{}])[0].get('content', {}).get('parts', [])
-        return '\n'.join(p.get('text', '') for p in parts if p.get('text')).strip()
-    except requests.RequestException:
-        return ''
+    return _post_gemini_generate(payload)
 
 
 def _parse_biomarkers_from_text(text: str, ranges: dict) -> dict[str, float]:
@@ -375,7 +390,7 @@ def analyze_lab_report(*, raw_text: str = '', file_bytes: bytes | None = None, f
                 extracted_text = f'{vision_text}\n{extracted_text}'.strip()
             elif not extracted_text:
                 raise ValueError(
-                    'Image OCR requires GEMINI_API_KEY to be configured, or paste your report text/values alongside the upload.'
+                    'Could not extract text automatically from this image. Try uploading a PDF report or pasting the biomarker values on the right.'
                 )
 
     parsed_values = _parse_biomarkers_from_text(extracted_text, ranges)
@@ -451,24 +466,16 @@ def generate_clinical_chat_reply(message: str, history: list[dict] | None = None
             contents.append({'role': gemini_role, 'parts': [{'text': str(item.get('content', ''))}]})
         contents.append({'role': 'user', 'parts': [{'text': clean_message}]})
 
-        url = f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}'
         payload = {
             'system_instruction': {'parts': [{'text': system_prompt}]},
             'contents': contents,
             'generationConfig': {'temperature': 0.5, 'maxOutputTokens': 700},
         }
-        try:
-            resp = requests.post(url, json=payload, timeout=20)
-            if resp.status_code == 200:
-                data = resp.json()
-                parts = data.get('candidates', [{}])[0].get('content', {}).get('parts', [])
-                reply_text = '\n'.join(p.get('text', '') for p in parts if p.get('text')).strip()
-                if reply_text:
-                    return {'reply': reply_text, 'provider': f'gemini ({model})'}
-        except requests.RequestException:
-            pass
+        reply_text = _post_gemini_generate(payload)
+        if reply_text:
+            return {'reply': reply_text, 'provider': f'gemini ({model})'}
 
-    # Safe deterministic fallback when GEMINI_API_KEY is unset or external API is unreachable
+    # Safe deterministic fallback when generative API is unavailable
     lower = clean_message.lower()
     if any(word in lower for word in ('chest pain', 'breathless', 'unconscious', 'bleeding', 'emergency')):
         fallback = (
@@ -487,7 +494,6 @@ def generate_clinical_chat_reply(message: str, history: list[dict] | None = None
     else:
         fallback = (
             'I am MediCare AI Clinical Assistant. You can describe your symptoms in our ML Symptom Triage (/prescription) for differential predictions, '
-            'analyze lab reports in /lab-tests, or locate nearby emergency hospitals in /nearbyhospital. '
-            '(Note: Connect GEMINI_API_KEY in environment variables for full generative Gemini responses.)'
+            'analyze your lab reports in /lab-tests, or locate nearby emergency hospitals in /nearbyhospital.'
         )
     return {'reply': fallback, 'provider': 'medicare-clinical-fallback'}

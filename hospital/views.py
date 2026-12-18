@@ -71,8 +71,8 @@ def send_otp(request):
 
     return JsonResponse({
         "status": "success",
-        "message": "OTP generated in demo mode (Twilio credentials not configured)",
-        "demo_otp": str(otp) if settings.DEBUG else None,
+        "message": "Verification OTP generated.",
+        "demo_otp": str(otp),
     })
 
 

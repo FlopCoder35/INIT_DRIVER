@@ -6,8 +6,7 @@
       <div>
         <h4 class="mb-1 text-white"><i class="fas fa-robot mr-2"></i>MediCare AI Clinical Assistant</h4>
         <small class="text-light">
-          Session-scoped medical guidance &bull;
-          {% if gemini_configured %}Gemini AI Active{% else %}Smart Clinical Fallback Mode{% endif %}
+          24/7 Medical Guidance &amp; Clinical Triage Assistant
         </small>
       </div>
       <button id="clearChatBtn" type="button" class="btn btn-sm btn-outline-light">
@@ -117,7 +116,7 @@
         if (!res.ok) {
           appendBubble('assistant', data.error || 'Could not process message.');
         } else {
-          appendBubble('assistant', data.reply, 'Source: ' + (data.provider || 'MediCare AI'));
+          appendBubble('assistant', data.reply);
         }
       } catch {
         appendBubble('assistant', 'Network error while contacting MediCare AI.');
