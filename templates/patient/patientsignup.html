@@ -61,7 +61,10 @@
           body: JSON.stringify({ mobile: mobile })
         })
         .then(response => response.json())
-        .then(data => alert(data.message));
+        .then(data => {
+          const msg = data.demo_otp ? `${data.message}\nDemo OTP: ${data.demo_otp}` : data.message;
+          alert(msg);
+        });
       } else {
         alert("Please enter a valid mobile number.");
       }
@@ -109,6 +112,9 @@
         </div>
 
         <div class="form-content">
+          {% if message %}
+          <div class="alert alert-danger">{{ message }}</div>
+          {% endif %}
           <div class="row">
             <div class="col-md-6">
               <div class="form-group">

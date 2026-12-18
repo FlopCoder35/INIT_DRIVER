@@ -616,7 +616,16 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            <p>{{ predicted_disease }}</p>
+            <p><strong>{{ predicted_disease }}</strong>{% if confidence_pct %} ({{ confidence_pct }}% confidence){% endif %}</p>
+            {% if top_predictions %}
+            <hr>
+            <h6>Top Differential Matches</h6>
+            <ul>
+              {% for pred in top_predictions %}
+                <li>{{ pred.disease }} — {{ pred.confidence_pct }}%</li>
+              {% endfor %}
+            </ul>
+            {% endif %}
           </div>
         </div>
       </div>

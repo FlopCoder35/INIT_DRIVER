@@ -1,0 +1,181 @@
+{% extends 'hospital/homebase.html' %}
+{% block content %}
+<div class="container py-4" style="max-width: 1050px; margin-top: 24px; margin-bottom: 48px;">
+  <div class="card shadow-sm border-0 mb-4" style="border-radius: 16px; overflow: hidden;">
+    <div class="card-header text-white d-flex justify-content-between align-items-center" style="background: linear-gradient(135deg, #1b4965, #3498db); padding: 18px 24px;">
+      <div>
+        <h4 class="mb-1 text-white"><i class="fas fa-vials mr-2"></i>AI Lab Report Intelligence</h4>
+        <small class="text-light">
+          Upload a PDF/Image lab report or paste values to benchmark against 45,000+ clinical reference records.
+        </small>
+      </div>
+      <button id="sampleReportBtn" type="button" class="btn btn-sm btn-light font-weight-bold">
+        Load Sample Lab Report
+      </button>
+    </div>
+
+    <form id="labForm" class="card-body p-4" enctype="multipart/form-data">
+      {% csrf_token %}
+      <div class="row">
+        <div class="col-md-5 mb-3">
+          <label class="font-weight-bold">Upload Lab Report (PDF or Image)</label>
+          <input id="reportFileInput" type="file" name="report_file" accept=".pdf,.png,.jpg,.jpeg" class="form-control-file border p-2 rounded w-100">
+          <small class="text-muted d-block mt-2">
+            PDFs are parsed automatically. Image OCR uses Gemini Vision when <code>GEMINI_API_KEY</code> is configured (or paste values on the right).
+          </small>
+        </div>
+        <div class="col-md-7 mb-3">
+          <label class="font-weight-bold">Or Paste Biomarker Values</label>
+          <textarea id="rawTextInput" name="raw_text" rows="5" class="form-control" placeholder="Hemoglobin: 11.4&#10;WBC: 12400&#10;Glucose_Fasting: 118&#10;Cholesterol_Total: 225&#10;TSH: 2.1"></textarea>
+        </div>
+      </div>
+
+      <button id="analyzeBtn" type="submit" class="btn btn-primary px-4">
+        <i class="fas fa-microscope mr-1"></i> Analyze Lab Report
+      </button>
+    </form>
+  </div>
+
+  <div id="labError" class="alert alert-danger d-none"></div>
+
+  <div id="labResults" class="d-none">
+    <div class="alert" id="labSummaryAlert"></div>
+
+    <div class="row">
+      <div class="col-lg-7 mb-4">
+        <div class="card shadow-sm border-0 h-100" style="border-radius: 14px;">
+          <div class="card-body">
+            <h5 class="mb-3 font-weight-bold">Extracted Biomarkers vs Clinical Reference Range</h5>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover">
+                <thead class="thead-light">
+                  <tr>
+                    <th>Biomarker</th>
+                    <th>Your Value</th>
+                    <th>Normal Range</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="biomarkerTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-5 mb-4">
+        <div class="card shadow-sm border-0 h-100" style="border-radius: 14px;">
+          <div class="card-body">
+            <h5 class="mb-3 font-weight-bold">Normalized Reference Comparison</h5>
+            <canvas id="labChartCanvas" height="240"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const labForm = document.getElementById('labForm');
+    const fileInput = document.getElementById('reportFileInput');
+    const rawTextInput = document.getElementById('rawTextInput');
+    const sampleBtn = document.getElementById('sampleReportBtn');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const labError = document.getElementById('labError');
+    const labResults = document.getElementById('labResults');
+    const summaryAlert = document.getElementById('labSummaryAlert');
+    const tableBody = document.getElementById('biomarkerTableBody');
+    const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+    let chartInstance = null;
+
+    sampleBtn.addEventListener('click', function () {
+      rawTextInput.value = [
+        'Hemoglobin: 11.4 g/dL',
+        'WBC: 12400 per uL',
+        'RBC: 4.9 Million cells/uL',
+        'Platelets: 245000 per uL',
+        'Glucose_Fasting: 118 mg/dL',
+        'Cholesterol_Total: 215 mg/dL',
+        'Creatinine: 1.0 mg/dL',
+        'TSH: 2.3 mIU/L',
+      ].join('\n');
+    });
+
+    labForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      labError.classList.add('d-none');
+      analyzeBtn.disabled = true;
+
+      const formData = new FormData();
+      if (fileInput.files[0]) {
+        formData.append('report_file', fileInput.files[0]);
+      }
+      if (rawTextInput.value.trim()) {
+        formData.append('raw_text', rawTextInput.value.trim());
+      }
+
+      try {
+        const res = await fetch('/api/lab-analyze/', {
+          method: 'POST',
+          headers: { 'X-CSRFToken': csrfToken },
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          labError.textContent = data.error || 'Analysis failed.';
+          labError.classList.remove('d-none');
+          labResults.classList.add('d-none');
+          return;
+        }
+
+        labResults.classList.remove('d-none');
+        summaryAlert.className = 'alert ' + (data.abnormal_count > 0 ? 'alert-warning' : 'alert-success');
+        summaryAlert.textContent = data.summary;
+
+        tableBody.innerHTML = '';
+        data.biomarkers.forEach(item => {
+          const badgeClass =
+            item.status === 'Normal' ? 'badge-success' : item.status === 'High' ? 'badge-danger' : 'badge-warning';
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td><strong>${item.test_name}</strong></td>
+            <td>${item.value} ${item.unit}</td>
+            <td>${item.normal_min} – ${item.normal_max} ${item.unit}</td>
+            <td><span class="badge ${badgeClass}">${item.status}</span></td>
+          `;
+          tableBody.appendChild(tr);
+        });
+
+        // Normalize ratios relative to reference mean so wildly different scales (WBC vs TSH) display cleanly
+        const labels = data.biomarkers.map(b => b.test_name);
+        const patientPct = data.biomarkers.map(b => b.normal_mean ? Math.round((b.value / b.normal_mean) * 100) : 100);
+        const baselinePct = data.biomarkers.map(() => 100);
+
+        if (chartInstance) chartInstance.destroy();
+        const ctx = document.getElementById('labChartCanvas').getContext('2d');
+        chartInstance = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              { label: 'Your Value (% of Normal Mean)', data: patientPct, backgroundColor: '#3498db' },
+              { label: 'Reference Mean (100%)', data: baselinePct, backgroundColor: '#cbd5e1' },
+            ],
+          },
+          options: {
+            responsive: true,
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+      } catch {
+        labError.textContent = 'Network error during lab analysis.';
+        labError.classList.remove('d-none');
+      } finally {
+        analyzeBtn.disabled = false;
+      }
+    });
+  })();
+</script>
+{% endblock content %}

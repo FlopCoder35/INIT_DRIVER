@@ -277,7 +277,7 @@
   background: linear-gradient(90deg, rgba(2,0,36,1) 0%, rgba(0,212,255,1) 0%, rgba(26,21,5,0.95) 99%);  ">
     <div class="smartphone-menu-trigger"></div>
     <header class="avatar">
-      <img src="{% static patient.profile_pic.url %}" alt="Profile Pic" />
+      <img src="{% if patient.profile_pic %}{{ patient.profile_pic.url }}{% else %}{% static 'images/patient.jpg' %}{% endif %}" alt="Profile Pic" />
       <br><br>
       <h6 style= "font-weight: bold; color: white; font-size: 18px; ">Patient</h6>
       <h2 style= "font-weight: bold; color: white; ">{{request.user.first_name}}</h2>

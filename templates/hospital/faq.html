@@ -1,0 +1,20 @@
+{% extends 'hospital/homebase.html' %}
+{% block content %}
+<div class="container py-5" style="max-width: 900px; margin-top: 24px;">
+  <div class="card border-0 shadow-sm p-4" style="border-radius: 16px;">
+    <h2 class="mb-4"><i class="fas fa-question-circle mr-2 text-primary"></i>MediCare AI — Frequently Asked Questions</h2>
+    <div class="mb-3">
+      <h5>How accurate is the ML Symptom Triage?</h5>
+      <p class="text-muted">It uses a calibrated linear Support Vector Classifier trained across 4,920 structured symptom records covering 132 symptoms and 41 clinical conditions, showing top-3 differential matches and confidence percentages. Always consult a licensed doctor for final diagnosis.</p>
+    </div>
+    <div class="mb-3">
+      <h5>Which lab report formats are supported?</h5>
+      <p class="text-muted">You can upload PDF reports, report images (via Gemini Vision when configured), or paste raw biomarker values at <a href="/lab-tests/">/lab-tests/</a>.</p>
+    </div>
+    <div>
+      <h5>How do I book an appointment?</h5>
+      <p class="text-muted">Register via the Patient Portal (<a href="/patientclick">/patientclick</a>), verify your mobile OTP, and book directly with an approved specialist after Admin approval.</p>
+    </div>
+  </div>
+</div>
+{% endblock content %}

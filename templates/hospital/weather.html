@@ -154,10 +154,12 @@
         <div class="loading" id="loading">Loading...</div>
     </div>
     <script>
-        // Configuration
-        const API_KEY = '168771779c71f3d64106d8a88376808a';
-        const BASE_URL = 'https://api.openweathermap.org/data/2.5';
-        // DOM Elements
+        const WEATHER_CODE_LABELS = {
+            0: 'Clear Sky', 1: 'Mainly Clear', 2: 'Partly Cloudy', 3: 'Overcast',
+            45: 'Foggy', 48: 'Rime Fog', 51: 'Light Drizzle', 53: 'Drizzle',
+            61: 'Light Rain', 63: 'Rain', 65: 'Heavy Rain', 71: 'Snow',
+            80: 'Rain Showers', 95: 'Thunderstorm'
+        };
         const elements = {
             searchInput: document.getElementById('searchInput'),
             error: document.getElementById('error'),
@@ -168,53 +170,45 @@
             humidity: document.getElementById('humidity'),
             windSpeed: document.getElementById('windSpeed')
         };
-        // Utility Functions
         function showLoading(show = true) {
             elements.loading.style.display = show ? 'block' : 'none';
         }
         function showError(message) {
             elements.error.textContent = message;
             elements.error.style.display = 'block';
-            setTimeout(() => {
-                elements.error.style.display = 'none';
-            }, 5000);
+            setTimeout(() => { elements.error.style.display = 'none'; }, 5000);
         }
-        // Weather API Functions
         async function fetchWeather(lat, lon) {
             const response = await fetch(
-                `${BASE_URL}/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=metric`
+                `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code`
             );
             if (!response.ok) throw new Error('Weather data not available');
             return response.json();
         }
         async function geocodeLocation(query) {
             const response = await fetch(
-                `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(query)}&limit=1&appid=${API_KEY}`
+                `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`
             );
             const data = await response.json();
-            if (!data.length) throw new Error('Location not found');
-            return data[0];
+            if (!data.results || !data.results.length) throw new Error('Location not found');
+            const hit = data.results[0];
+            return { lat: hit.latitude, lon: hit.longitude, name: hit.name, country: hit.country_code || '' };
         }
-        // Update UI
         function updateWeatherDisplay(data) {
-            elements.temperature.textContent = `${Math.round(data.main.temp)}°C`;
-            elements.condition.textContent = data.weather[0].main;
-            elements.humidity.textContent = `${data.main.humidity}%`;
-            elements.windSpeed.textContent = `${Math.round(data.wind.speed * 3.6)} km/h`;
+            const current = data.current || {};
+            elements.temperature.textContent = `${Math.round(current.temperature_2m ?? 0)}°C`;
+            elements.condition.textContent = WEATHER_CODE_LABELS[current.weather_code] || 'Clear';
+            elements.humidity.textContent = `${current.relative_humidity_2m ?? '--'}%`;
+            elements.windSpeed.textContent = `${Math.round(current.wind_speed_10m ?? 0)} km/h`;
         }
-        // Main Functions
         async function searchWeather() {
             const query = elements.searchInput.value.trim();
-            if (!query) {
-                showError('Please enter a location');
-                return;
-            }
+            if (!query) { showError('Please enter a location'); return; }
             showLoading();
             try {
-                const locationData = await geocodeLocation(query);
-                const weatherData = await fetchWeather(locationData.lat, locationData.lon);
-                
-                elements.location.textContent = `${locationData.name}, ${locationData.country}`;
+                const loc = await geocodeLocation(query);
+                const weatherData = await fetchWeather(loc.lat, loc.lon);
+                elements.location.textContent = `${loc.name}${loc.country ? ', ' + loc.country : ''}`;
                 updateWeatherDisplay(weatherData);
             } catch (error) {
                 showError(error.message);
@@ -223,45 +217,32 @@
             }
         }
         async function getCurrentLocation() {
-            if (!navigator.geolocation) {
-                showError('Geolocation is not supported by your browser');
-                return;
-            }
+            if (!navigator.geolocation) { showError('Geolocation is not supported by your browser'); return; }
             showLoading();
             navigator.geolocation.getCurrentPosition(
                 async position => {
                     try {
-                        const weatherData = await fetchWeather(
-                            position.coords.latitude,
-                            position.coords.longitude
-                        );
+                        const weatherData = await fetchWeather(position.coords.latitude, position.coords.longitude);
                         elements.location.textContent = 'Current Location';
                         updateWeatherDisplay(weatherData);
-                    } catch (error) {
+                    } catch {
                         showError('Error fetching weather data');
                     } finally {
                         showLoading(false);
                     }
                 },
-                error => {
-                    showError('Unable to get your location');
-                    showLoading(false);
-                }
+                () => { showError('Unable to get your location'); showLoading(false); }
             );
         }
-        // Event Listeners
         elements.searchInput.addEventListener('keypress', event => {
-            if (event.key === 'Enter') {
-                searchWeather();
-            }
+            if (event.key === 'Enter') searchWeather();
         });
-        // Initial Load
         (async () => {
             try {
-                const defaultWeather = await fetchWeather(40.7128, -74.0060);
-                elements.location.textContent = 'New York, US';
+                const defaultWeather = await fetchWeather(26.9124, 75.7873);
+                elements.location.textContent = 'Jaipur, IN';
                 updateWeatherDisplay(defaultWeather);
-            } catch (error) {
+            } catch {
                 showError('Failed to load initial weather data');
             }
         })();

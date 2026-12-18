@@ -45,7 +45,7 @@
         <td>{{p.get_name}}</td>
         <td>
           <img
-            src="{% static p.profile_pic.url %}"
+            src="{% if p.profile_pic %}{{ p.profile_pic.url }}{% else %}{% static 'images/patient.jpg' %}{% endif %}"
             alt="Profile Pic"
             height="40px"
             width="40px"
