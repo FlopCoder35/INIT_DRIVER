@@ -1,67 +1,68 @@
-# MediCare AI — Clinical Triage, Lab Report Intelligence & Healthcare Platform
+# MediCare AI
 
-*(Reckon 6.0 National Hackathon — 1st Runner-Up Overall & Healthcare Theme Winner)*
+*1st Runner-Up Overall & Healthcare Theme Winner — Reckon 6.0 National Hackathon*
 
-A unified, production-ready **Python + Django 5.1 + Django REST Framework + PostgreSQL + Scikit-learn + Gemini AI** clinical intelligence and healthcare management platform.
+Healthcare management, clinical triage, and lab report analysis platform built with Django, Django REST Framework, Scikit-learn, and the Google Gemini API.
 
-## System Architecture
+## Overview
+
+MediCare AI consolidates role-based hospital workflows (Admin, Doctor, and Patient portals) with automated clinical decision support in a single Django + PostgreSQL application:
+
+- **ML Symptom Triage (`hospital/ai_services.py`):** Trains and caches a calibrated linear `SVC(probability=True)` classifier on `4,920` clinical records covering `132` normalized symptoms and `41` conditions, returning primary prediction, confidence score, top-3 differentials, precautions, diet/workout guidance, and specialist routing.
+- **Lab Report Analyzer (`/lab-tests/`, `POST /api/lab-analyze/`):** Extracts biomarkers from uploaded PDFs (`pypdf`), lab report images (Gemini Vision when `GEMINI_API_KEY` is configured), or pasted text; flags `Low` / `Normal` / `High` values against `[min, max]` intervals derived from `45,000+` rows in `advanced_lab_dataset.csv`; and renders normalized comparison charts via Chart.js.
+- **Session-Scoped Clinical Assistant (`/chatbot/`, `POST /api/chat/`):** Stores per-session `ChatMessage` history in the database and connects to the Gemini REST API (with a deterministic clinical triage fallback when running offline).
+- **Hospital Portals & OTP Verification:** Role-scoped dashboards, appointment scheduling, discharge billing with printable invoices, Open-Meteo weather lookup, Leaflet nearby hospital locator, and cache-backed Twilio SMS OTP verification enforced via server session.
+
+## Architecture
 
 ```mermaid
 flowchart TB
-  subgraph Client["Web & API Clients"]
-    UI["Django Templates + Bootstrap 5 + Chart.js"]
-    REST["REST Clients (/api/*)"]
+  subgraph Clients["Clients"]
+    WEB["Django Templates + Bootstrap + Chart.js"]
+    API_C["REST Clients (/api/*)"]
   end
 
-  subgraph WebApp["Unified Django 5.1 + DRF Application"]
-    AUTH["Role Auth (Admin / Doctor / Patient)\n+ Server-Session Twilio OTP"]
-    PORTAL["Appointment, Discharge & Printable Billing Views"]
-    DRF["DRF API Views + Rate Throttling"]
-    subgraph AI["AI & ML Services (hospital/ai_services.py)"]
-      SVC["Calibrated SVC Symptom Triage\n(4,920 rows, 132 symptoms, 41 conditions)"]
-      LAB["Lab Report Analyzer\npypdf + Gemini Vision + 45k Reference Ranges"]
-      CHAT["Session-Scoped Clinical Assistant\nGemini REST API + Deterministic Fallback"]
+  subgraph DjangoApp["Django 5.1 + DRF Service"]
+    AUTH["Role Auth (Admin / Doctor / Patient)\n+ Server-Session OTP"]
+    PORTAL["Appointments, Discharge & Billing Views"]
+    DRF["DRF Endpoints + Rate Throttling"]
+    subgraph AI["AI & ML Layer (hospital/ai_services.py)"]
+      SVC["Calibrated SVC Symptom Classifier\n(132 symptoms, 41 conditions)"]
+      LAB["Lab Biomarker Parser\n(pypdf + Gemini Vision + 45k Reference Rows)"]
+      CHAT["Gemini REST Assistant + Fallback"]
     end
   end
 
-  subgraph Storage["Persistence & Static Serving"]
-    DB["PostgreSQL (prod) / SQLite (dev)\nDoctor, Patient, Appointment, TriageLog,\nLabReportAnalysis, ChatMessage"]
-    WN["WhiteNoise Static Assets"]
+  subgraph Storage["Data & Static Assets"]
+    DB["PostgreSQL (DATABASE_URL) / SQLite\nDoctor, Patient, Appointment, TriageLog,\nLabReportAnalysis, ChatMessage"]
+    WN["WhiteNoise Static Files"]
   end
 
-  UI --> AUTH
-  UI --> PORTAL
-  UI --> DRF
-  REST --> DRF
+  WEB --> AUTH
+  WEB --> PORTAL
+  WEB --> DRF
+  API_C --> DRF
   DRF --> AI
   PORTAL --> SVC
   AI --> DB
   AUTH --> DB
   PORTAL --> DB
-  WebApp --> WN
+  DjangoApp --> WN
 ```
 
-## SDE / Backend / AI-ML Engineering Highlights
+## REST API Reference
 
-- **Unified Production Architecture:** Consolidated previously fragmented Node.js/Streamlit scripts into a single **Django 5.1 + DRF + Gunicorn + WhiteNoise + PostgreSQL** service with zero external localhost redirects.
-- **ML Symptom Triage Engine (`hospital/ai_services.py`):** Eliminates legacy `pickle` version skew by training and `@lru_cache`-caching a calibrated linear `SVC(probability=True)` classifier over `4,920` records (`132` normalized symptoms, `41` conditions). Exposes `POST /api/triage/` returning top-3 differential diagnoses, confidence percentages, medications, precautions, diets, and specialist department routing (`TriageLog`).
-- **Automated Lab Report Intelligence (`/lab-tests/`, `POST /api/lab-analyze/`):** Extracts biomarkers from uploaded PDFs (`pypdf`), lab report images (Gemini Vision multimodal OCR), or pasted text; computes clinical `[min, max]` normal intervals from `45,000+` rows in `advanced_lab_dataset.csv`; and renders normalized `% of Normal Mean` Chart.js comparisons (`LabReportAnalysis`).
-- **Session-Scoped Gemini AI Clinical Assistant (`/chatbot/`, `POST /api/chat/`):** Persists isolated conversation context per `session_key` in `ChatMessage` (eliminating cross-user memory leakage) with medical safety prompts and deterministic offline fallback when `GEMINI_API_KEY` is absent.
-- **Security & Reliability Fixes:** Server-session enforced OTP verification (no client-side hidden-field bypass), throttled DRF endpoints (`120/min`), environment-driven secrets (`DATABASE_URL`, `GEMINI_API_KEY`, `TWILIO_*`), keyless Open-Meteo weather integration, and `8` automated Django/DRF unit + integration tests.
-
-## API Endpoints
-
-| Method & Endpoint | Auth | Description |
+| Method & Endpoint | Access | Description |
 | :--- | :--- | :--- |
-| `GET /api/health/` | Public | Database connectivity, symptom count (`132`), and Gemini status |
-| `GET /api/symptoms/` | Public | Supported normalized clinical symptom vocabulary |
-| `POST /api/triage/` | Public | ML symptom prediction, top-3 differentials, confidence & care plan |
-| `POST /api/lab-analyze/` | Public | PDF/Image/Text biomarker extraction & normal-range benchmarking |
-| `GET / POST / DELETE /api/chat/` | Session | Session-scoped clinical AI conversation history |
-| `GET /api/doctors/` | Public | Approved specialist directory filterable by `?department=` |
-| `GET / POST /api/appointments/` | Authenticated | Role-scoped appointment retrieval and booking |
+| `GET /api/health/` | Public | DB status, supported symptom count (`132`), and Gemini availability |
+| `GET /api/symptoms/` | Public | List of normalized clinical symptom keys |
+| `POST /api/triage/` | Public | Symptom prediction, top-3 differentials, confidence, and care plan |
+| `POST /api/lab-analyze/` | Public | PDF/Image/Text biomarker extraction and reference range check |
+| `GET` / `POST` / `DELETE /api/chat/` | Session | Session-scoped clinical assistant conversation endpoints |
+| `GET /api/doctors/` | Public | Approved doctors list (supports `?department=` filter) |
+| `GET` / `POST /api/appointments/` | Authenticated | Role-scoped appointment retrieval and creation |
 
-## Running Locally & Verification
+## Local Setup & Tests
 
 ```bash
 pip install -r requirements.txt
@@ -71,8 +72,14 @@ python manage.py test hospital
 python manage.py runserver
 ```
 
-## Cloud Deployment (Render / Docker)
+## Environment Variables & Deployment
 
-- **Render Blueprint:** Connect `FlopCoder35/INIT_DRIVER` on Render and deploy via [`render.yaml`](./render.yaml) (provisions Django + Gunicorn + WhiteNoise + PostgreSQL). Add `GEMINI_API_KEY` (and optional `TWILIO_*`) in Render Environment Variables.
-- **Docker:** `docker build -t medicare-ai . && docker run -p 8000:8000 -e DATABASE_URL=... -e SECRET_KEY=... medicare-ai`
-- See [`.env.example`](./.env.example) for environment variables. Never commit `.env` or secret keys.
+| Variable | Purpose | Default |
+| :--- | :--- | :--- |
+| `SECRET_KEY` | Django cryptographic signing key | Dev fallback |
+| `DEBUG` | Enable debug mode (`True` / `False`) | `True` |
+| `DATABASE_URL` | PostgreSQL connection URI (uses SQLite if omitted) | `""` |
+| `GEMINI_API_KEY` | Enables Gemini AI chat & multimodal image lab OCR | `""` |
+| `TWILIO_ACCOUNT_SID` / `AUTH_TOKEN` / `PHONE_NUMBER` | Live SMS OTP delivery (runs in demo mode if omitted) | `""` |
+
+Includes [`Dockerfile`](./Dockerfile) and [`render.yaml`](./render.yaml) for Gunicorn + WhiteNoise + PostgreSQL deployment.
